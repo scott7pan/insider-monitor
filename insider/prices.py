@@ -50,10 +50,13 @@ def _fetch(ticker, start, providers, log):
     return []
 
 
-def update(con, tickers, start="2014-01-01", providers=None, log=print):
+def update(con, tickers, start="2014-01-01", providers=None, log=print, deadline=None):
     providers = providers or PROVIDERS
     yday = (dt.date.today() - dt.timedelta(days=1)).isoformat()
     for i, t in enumerate(sorted({t for t in tickers if t and t.isascii() and t.upper() != "NONE"})):
+        if deadline and time.time() > deadline:
+            log("  price budget used up - remaining tickers next run")
+            break
         last = con.execute("SELECT date, close FROM prices WHERE ticker=? ORDER BY date DESC LIMIT 1", (t,)).fetchone()
         if last and last["date"] >= yday:
             continue

@@ -9,6 +9,7 @@
 import argparse
 import datetime as dt
 import json
+import time
 
 from . import analytics, config, db, prices, sec
 
@@ -67,8 +68,15 @@ def main(argv=None):
     p = sub.add_parser("prices"); p.add_argument("--since", default="2014-01-01")
     sub.add_parser("build")
     r = sub.add_parser("run"); r.add_argument("--days", type=int, default=5)
+    r.add_argument("--budget-min", type=float, default=0,
+                   help="stop fetching after this many minutes (0 = no limit); the rest is picked up next run")
     a = ap.parse_args(argv)
 
+    t0 = time.time()
+    budget = getattr(a, "budget_min", 0) * 60
+    # leave the last 20% of the budget for prices, the rest for filings
+    filings_deadline = t0 + 0.8 * budget if budget else None
+    prices_deadline = t0 + budget if budget else None
     con = db.connect(config.DB_PATH)
     if a.cmd in ("backfill", "daily", "run"):
         s = sec.SEC()
@@ -78,18 +86,23 @@ def main(argv=None):
     if a.cmd in ("daily", "run"):
         days = max(a.days, gap_days(con))
         print(f"  checking the last {days} days of the EDGAR daily feed")
-        for k in range(days, -1, -1):
+        # newest first, so the site is current even if the backlog takes several runs
+        for k in range(0, days + 1):
             day = dt.date.today() - dt.timedelta(days=k)
             if day.weekday() < 5:
-                n = sec.ingest_day(con, s, day)
-                print(f"  {day}: {n} new filings")
+                n = sec.ingest_day(con, s, day, deadline=filings_deadline)
+                if n:
+                    print(f"  {day}: {n} new filings")
+            if filings_deadline and time.time() > filings_deadline:
+                print("  filing budget used up - older days next run")
+                break
         since = (dt.date.today() - dt.timedelta(days=config.LOOKBACK_DAYS_SITE + 5)).isoformat()
         ciks = [r[0] for r in con.execute(
             "SELECT DISTINCT t.issuer_cik FROM txns t JOIN filings f USING(accession) WHERE t.code='P' AND f.filed>=?",
             (since,))]
         sec.refresh_shares_outstanding(con, s, ciks)
     if a.cmd in ("prices", "run"):
-        prices.update(con, needed_tickers(con, getattr(a, "since", "2014-01-01")))
+        prices.update(con, needed_tickers(con, getattr(a, "since", "2014-01-01")), deadline=prices_deadline)
     if a.cmd in ("build", "run"):
         build(con)
 

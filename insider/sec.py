@@ -27,19 +27,27 @@ class SEC:
         self.min_gap = 1.0 / max_rps
         self._last = 0.0
 
-    def get(self, url, binary=False):
-        for attempt in range(5):
+    def get(self, url, binary=False, attempts=6):
+        """GET with SEC rate limiting. Retries 403/429/5xx with backoff (1..32s).
+        Returns None on 404 or if SEC keeps failing - callers skip and retry next run."""
+        for attempt in range(attempts):
             wait = self.min_gap - (time.time() - self._last)
             if wait > 0:
                 time.sleep(wait)
             self._last = time.time()
-            r = self.s.get(url, timeout=60)
-            if r.status_code == 200:
-                return r.content if binary else r.text
-            if r.status_code == 404:
-                return None
-            time.sleep(2 ** attempt)  # 403/429/5xx: back off
-        r.raise_for_status()
+            try:
+                r = self.s.get(url, timeout=60)
+            except requests.RequestException as ex:
+                r, err = None, str(ex)
+            if r is not None:
+                if r.status_code == 200:
+                    return r.content if binary else r.text
+                if r.status_code == 404:
+                    return None
+                err = f"HTTP {r.status_code}"
+            time.sleep(2 ** attempt)
+        print(f"  giving up for now on {url} ({err})")
+        return None
 
 
 # ---------------------------------------------------------------- daily feed --
@@ -64,7 +72,7 @@ def parse_master_index(text):
     return list(out.values())
 
 
-def ingest_day(con, sec, day, log=print):
+def ingest_day(con, sec, day, log=print, deadline=None):
     key = f"daily:{day:%Y-%m-%d}"
     if con.execute("SELECT 1 FROM ingest_log WHERE key=?", (key,)).fetchone():
         return 0
@@ -73,12 +81,18 @@ def ingest_day(con, sec, day, log=print):
         return 0
     entries = [e for e in parse_master_index(idx) if e["form"].startswith(("4", "5"))]
     have = {r[0] for r in con.execute("SELECT accession FROM filings WHERE filed=?", (entries[0]["filed"],))} if entries else set()
-    n = 0
+    n = failed = 0
     for e in entries:
         if e["accession"] in have:
             continue
+        if deadline and time.time() > deadline:
+            con.commit()
+            return n          # out of time: the day stays open and is finished next run
         raw = sec.get("https://www.sec.gov/Archives/" + e["path"])
-        xml = extract_xml(raw or "")
+        if raw is None:
+            failed += 1
+            continue
+        xml = extract_xml(raw)
         if not xml:
             continue
         try:
@@ -91,7 +105,10 @@ def ingest_day(con, sec, day, log=print):
         if n % 200 == 0:
             con.commit()
             log(f"  {day}: {n}/{len(entries)}")
-    con.execute("INSERT OR REPLACE INTO ingest_log VALUES (?,?)", (key, dt.datetime.now(dt.timezone.utc).isoformat()))
+    if failed:
+        log(f"  {day}: {failed} filing(s) unavailable from SEC - will retry next run")
+    else:   # only a fully read day is marked done
+        con.execute("INSERT OR REPLACE INTO ingest_log VALUES (?,?)", (key, dt.datetime.now(dt.timezone.utc).isoformat()))
     con.commit()
     return n
 

@@ -164,3 +164,27 @@ def test_demo_pipeline(tmp_path):
     assert by["Rita Rich"]["pct_wealth"] < 0.001
     assert by["Olivia Chen"]["pct_wealth"] is None
     assert (tmp_path / "data.js").read_text().startswith("window.INSIDER_DATA=")
+
+
+def test_ingest_day_survives_sec_outage():
+    from insider import sec as secmod
+    idx = ("CIK|Company Name|Form Type|Date Filed|Filename\n"
+           "1321655|Palantir|4|20261124|edgar/data/1321655/0001-26-1.txt\n"
+           "1321655|Palantir|4|20261124|edgar/data/1321655/0001-26-2.txt\n")
+
+    class FakeSEC:
+        def __init__(self, down):
+            self.down = down
+
+        def get(self, url, binary=False):
+            if url.endswith(".idx"):
+                return idx
+            return None if (self.down and url.endswith("-2.txt")) else submission_txt(THIEL_LIKE)
+
+    con = db.connect(":memory:")
+    day = dt.date(2026, 11, 24)
+    assert secmod.ingest_day(con, FakeSEC(down=True), day, log=lambda *_: None) == 1
+    assert not con.execute("SELECT 1 FROM ingest_log").fetchone()        # day left open
+    assert secmod.ingest_day(con, FakeSEC(down=False), day, log=lambda *_: None) == 1  # only the missing one
+    assert con.execute("SELECT COUNT(*) FROM filings").fetchone()[0] == 2
+    assert con.execute("SELECT 1 FROM ingest_log").fetchone()

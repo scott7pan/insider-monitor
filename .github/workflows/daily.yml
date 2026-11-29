@@ -43,7 +43,7 @@ jobs:
 
       - name: Recent filings, prices, score
         # also fills any gap since the last bulk quarter / last successful run
-        run: python -m insider run --days ${{ github.event.inputs.days || '5' }}
+        run: python -m insider run --days ${{ github.event.inputs.days || '5' }} --budget-min 270
 
       - name: Save database
         if: always()
