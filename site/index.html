@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Insider Signal Monitor</title>
+<style>
+:root{
+  --bg:#f6f5f1; --panel:#ffffff; --ink:#1d1f22; --muted:#6b6f76; --line:#e4e2dc;
+  --good:#1f7a4d; --good-bg:#e3f2e9; --warn:#9a6a00; --warn-bg:#fbf1d8; --bad:#a63a2b; --bad-bg:#f8e3df;
+  --info:#2c5d8f; --info-bg:#e2ecf6; --accent:#1d1f22;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,sans-serif}
+header{padding:20px 28px 12px;display:flex;align-items:baseline;gap:16px;flex-wrap:wrap}
+h1{font-size:20px;margin:0;letter-spacing:-.01em}
+.sub{color:var(--muted);font-size:13px}
+.demo{background:var(--warn-bg);color:var(--warn);padding:8px 28px;font-size:13px;border-top:1px solid #efe0b8;border-bottom:1px solid #efe0b8}
+.bar{display:flex;gap:14px;flex-wrap:wrap;align-items:center;padding:10px 28px;border-bottom:1px solid var(--line);background:var(--panel);position:sticky;top:0;z-index:5}
+.bar label{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:6px}
+.bar input[type=search],.bar select,.bar input[type=number]{font:inherit;padding:5px 8px;border:1px solid var(--line);border-radius:6px;background:#fff}
+.bar input[type=number]{width:96px}
+.bar input[type=range]{width:110px}
+.count{margin-left:auto;color:var(--muted);font-size:12px}
+main{display:grid;grid-template-columns:1fr;gap:0}
+.wrap{padding:0 28px 40px;overflow-x:auto}
+table{width:100%;border-collapse:collapse;background:var(--panel);margin-top:14px;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+th,td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:middle;white-space:nowrap}
+th{font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);font-weight:600;background:#fbfaf7;cursor:pointer;user-select:none}
+th.num,td.num{text-align:right;font-variant-numeric:tabular-nums}
+tbody tr{cursor:pointer}
+tbody tr:hover{background:#faf9f5}
+tbody tr.sel{background:#f1efe8}
+.tk{font-weight:700;font-family:var(--mono)}
+.co{color:var(--muted);font-size:12px;max-width:190px;overflow:hidden;text-overflow:ellipsis;display:block}
+.who{font-weight:500;max-width:200px;overflow:hidden;text-overflow:ellipsis;display:block}
+.role{color:var(--muted);font-size:12px}
+.score{display:flex;align-items:center;gap:8px;font-weight:700;font-variant-numeric:tabular-nums}
+.score .track{width:56px;height:6px;border-radius:3px;background:#eceae4;overflow:hidden}
+.score .fill{height:100%;background:var(--accent)}
+.b{display:inline-block;padding:2px 7px;border-radius:10px;font-size:11.5px;font-weight:600;white-space:nowrap}
+.b.good{background:var(--good-bg);color:var(--good)} .b.warn{background:var(--warn-bg);color:var(--warn)}
+.b.bad{background:var(--bad-bg);color:var(--bad)} .b.info{background:var(--info-bg);color:var(--info)}
+.b.mute{background:#efeee9;color:var(--muted)}
+.pos{color:var(--good)} .neg{color:var(--bad)}
+.flags{display:flex;gap:4px}
+/* drawer */
+aside{position:fixed;top:0;right:0;height:100vh;width:min(560px,100vw);background:var(--panel);border-left:1px solid var(--line);
+  box-shadow:-12px 0 32px rgba(0,0,0,.06);transform:translateX(100%);transition:transform .18s ease;overflow-y:auto;z-index:10}
+aside.open{transform:none}
+aside .hd{padding:18px 22px 10px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--panel)}
+aside .hd h2{margin:0;font-size:18px}
+aside .x{position:absolute;right:16px;top:14px;border:0;background:none;font-size:22px;cursor:pointer;color:var(--muted)}
+aside section{padding:14px 22px;border-bottom:1px solid var(--line)}
+aside h3{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);margin:0 0 8px}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;font-size:13px}
+.kv div:nth-child(odd){color:var(--muted)}
+.comp{display:grid;grid-template-columns:150px 1fr 48px;gap:6px 10px;align-items:center;font-size:12.5px}
+.comp .t{height:8px;background:#eceae4;border-radius:4px;overflow:hidden}
+.comp .f{height:100%;background:var(--accent)}
+ul.r{margin:0;padding-left:18px} ul.r li{margin:2px 0}
+table.mini{margin:0;font-size:12.5px;border-radius:6px}
+table.mini th,table.mini td{padding:5px 8px}
+details{padding:0 28px 30px;color:var(--ink)}
+details summary{cursor:pointer;font-weight:600;padding:8px 0}
+details .m{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 18px;max-width:900px;font-size:13.5px}
+a{color:var(--info)}
+.empty{padding:40px;text-align:center;color:var(--muted)}
+</style>
+</head>
+<body>
+<header>
+  <h1>Insider Signal Monitor</h1>
+  <span class="sub" id="asof"></span>
+</header>
+<div class="demo" id="demo" hidden>Demo data: synthetic insiders and prices that show each feature. Run the pipeline to fill this with live SEC filings.</div>
+<div class="bar">
+  <input type="search" id="q" placeholder="Ticker, company or insider">
+  <label>Min score <input type="range" id="minScore" min="0" max="90" step="5" value="0"><span id="minScoreV">0</span></label>
+  <label>Min $ <input type="number" id="minUsd" value="0" step="25000"></label>
+  <label>Money source
+    <select id="src">
+      <option value="own">Own cash (open market + unclear)</option>
+      <option value="open">Open market only</option>
+      <option value="all">Everything, incl. plans &amp; offerings</option>
+    </select></label>
+  <label>Role
+    <select id="role">
+      <option value="all">All</option>
+      <option value="exec">CEO / CFO / President / Chair</option>
+      <option value="officer">Officers</option>
+      <option value="people">People only (no funds)</option>
+    </select></label>
+  <label><input type="checkbox" id="no10b5"> Hide 10b5-1</label>
+  <label><input type="checkbox" id="material"> Meaningful+ vs wealth</label>
+  <span class="count" id="count"></span>
+</div>
+<div class="wrap">
+  <table id="t">
+    <thead><tr>
+      <th data-k="score">Score</th><th data-k="filed">Filed</th><th data-k="ticker">Company</th>
+      <th data-k="insider">Insider</th><th data-k="usd" class="num">Bought</th>
+      <th data-k="pct_wealth" class="num">% of wealth</th><th data-k="source">Money source</th>
+      <th data-k="track">Track record</th><th data-k="peers" class="num">Others buying</th>
+      <th data-k="ret_since" class="num">Since</th><th>Flags</th>
+    </tr></thead>
+    <tbody></tbody>
+  </table>
+  <div class="empty" id="empty" hidden>No purchases match these filters.</div>
+</div>
+<details>
+  <summary>How the score works</summary>
+  <div class="m" id="method"></div>
+</details>
+<aside id="d"><button class="x" onclick="closeD()" aria-label="Close">&times;</button><div id="dc"></div></aside>
+
+<script src="data.js"></script>
+<script>
+const D = window.INSIDER_DATA || {events:[],insiders:{}};
+const $ = s => document.querySelector(s);
+const fmtUsd = v => v==null ? "–" : Math.abs(v)>=1e9 ? "$"+(v/1e9).toFixed(2)+"B" : Math.abs(v)>=1e6 ? "$"+(v/1e6).toFixed(2)+"M" : Math.abs(v)>=1e3 ? "$"+(v/1e3).toFixed(0)+"k" : "$"+v.toFixed(0);
+const pct = (v,d=1) => v==null ? "–" : (v*100).toFixed(d)+"%";
+const sp = (v,d=0) => v==null ? "–" : `<span class="${v>=0?'pos':'neg'}">${v>=0?'+':''}${(v*100).toFixed(d)}%</span>`;
+const esc = s => String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+
+const SRC = {
+  own_cash_open_market:["Own cash","good"], own_cash_offering:["Offering","warn"],
+  unclear:["Unclear","info"], comp_or_plan:["Comp / plan","bad"], not_a_purchase:["Not a buy","mute"]};
+const NAMES = {materiality:"Size vs wealth",track_record:"Track record",cluster:"Cluster buying",role:"Role",
+  conviction:"Stake increase",opportunistic:"Opportunistic",contrarian:"Bought the dip"};
+
+$("#asof").textContent = D.as_of ? `Purchases filed in the last 90 days · data as of ${D.as_of} · benchmark ${D.benchmark}` : "";
+if (D.demo) $("#demo").hidden = false;
+
+let sortK="score", sortDir=-1, selId=null;
+function matBadge(e){
+  if (e.entity) return '<span class="b mute">Fund/entity</span>';
+  if (e.pct_wealth==null) return '<span class="b info">New holder</span>';
+  const c = e.pct_wealth>=0.1?"good":e.pct_wealth>=0.02?"info":"mute";
+  return `<span class="b ${c}" title="${esc(e.materiality)}">${pct(e.pct_wealth, e.pct_wealth<0.01?2:1)}</span>`;
+}
+function srcBadge(e){
+  const [l,c]=SRC[e.source]||[e.source,"mute"];
+  let s=`<span class="b ${c}" title="${esc(e.source_label)}">${l}</span>`;
+  if (e.plan_10b51) s+=' <span class="b warn" title="Pre-scheduled Rule 10b5-1 plan">10b5-1</span>';
+  if (e.recycled) s+=' <span class="b warn" title="Funded by a recent sale of the same stock">Recycled</span>';
+  return s;
+}
+function trackCell(e){
+  const t=e.track||{};
+  if (e.serial_decline) return '<span class="b bad" title="Repeatedly bought into a multi-year decline">Averaging down</span>';
+  if (!t.n) return `<span class="role">${t.n_buys? t.n_buys+" buy(s), too recent":"No history"}</span>`;
+  return `${sp(t.mean_excess)} <span class="role">n=${t.n}, ${pct(t.hit_rate,0)} hit</span>`;
+}
+function flagCell(e){
+  const f=[];
+  if (e.routine) f.push('<span class="b mute" title="Buys in the same month every year">Routine</span>');
+  if (e.amount_suspect) f.push('<span class="b warn" title="Reported price far from market; $ recomputed at market">$?</span>');
+  if (e.other_sold_usd>2*e.usd && e.other_sellers) f.push('<span class="b bad" title="Other insiders selling">Sellers</span>');
+  if (e.flags.some(x=>x.startsWith("Reversal"))) f.push('<span class="b good" title="Was a net seller, now buying">Reversal</span>');
+  if (e.flags.some(x=>x.startsWith("First buy"))) f.push('<span class="b good" title="First buy in 2+ years">First in yrs</span>');
+  if (e.size) f.push(`<span class="b mute">${e.size}</span>`);
+  return `<div class="flags">${f.join("")}</div>`;
+}
+const EXEC=/^(CEO|CFO|President\/COO|Chair)$/;
+function filtered(){
+  const q=$("#q").value.trim().toLowerCase(), minS=+$("#minScore").value, minU=+$("#minUsd").value||0;
+  const src=$("#src").value, role=$("#role").value, no10=$("#no10b5").checked, mat=$("#material").checked;
+  return D.events.filter(e=>{
+    if (q && !(`${e.ticker} ${e.issuer} ${e.insider}`.toLowerCase().includes(q))) return false;
+    if (e.score<minS || e.usd<minU) return false;
+    if (src==="own" && !["own_cash_open_market","unclear"].includes(e.source)) return false;
+    if (src==="open" && e.source!=="own_cash_open_market") return false;
+    if (role==="exec" && !EXEC.test(e.role)) return false;
+    if (role==="officer" && !(EXEC.test(e.role)||e.role==="Officer")) return false;
+    if (role==="people" && e.entity) return false;
+    if (no10 && e.plan_10b51) return false;
+    if (mat && !(e.pct_wealth==null ? !e.entity : e.pct_wealth>=0.02)) return false;
+    return true;
+  });
+}
+function val(e,k){ if(k==="track") return e.serial_decline?-9:(e.track&&e.track.n?e.track.mean_excess:-1);
+  if(k==="peers") return e.peers.length; const v=e[k]; return v==null?-Infinity:v; }
+function render(){
+  const rows=filtered().sort((a,b)=>{const x=val(a,sortK),y=val(b,sortK);return (x>y?1:x<y?-1:0)*sortDir;});
+  $("#count").textContent=`${rows.length} of ${D.events.length} purchases`;
+  $("#empty").hidden=rows.length>0;
+  $("#t tbody").innerHTML=rows.map(e=>`<tr data-id="${e.id}" class="${e.id===selId?'sel':''}">
+    <td><div class="score">${e.score.toFixed(0)}<div class="track"><div class="fill" style="width:${e.score}%"></div></div></div></td>
+    <td>${e.filed}</td>
+    <td><span class="tk">${esc(e.ticker||"–")}</span><span class="co">${esc(e.issuer)}</span></td>
+    <td><span class="who">${esc(e.insider)}</span><span class="role">${esc(e.role)}</span></td>
+    <td class="num">${fmtUsd(e.usd)}</td>
+    <td class="num">${matBadge(e)}</td>
+    <td>${srcBadge(e)}</td>
+    <td>${trackCell(e)}</td>
+    <td class="num">${e.peers.length||"–"}</td>
+    <td class="num">${sp(e.ret_since)}</td>
+    <td>${flagCell(e)}</td></tr>`).join("");
+}
+document.querySelectorAll("th[data-k]").forEach(th=>th.onclick=()=>{const k=th.dataset.k;
+  if(sortK===k) sortDir*=-1; else {sortK=k; sortDir=(k==="ticker"||k==="insider")?1:-1;} render();});
+["#q","#minScore","#minUsd","#src","#role","#no10b5","#material"].forEach(s=>$(s).addEventListener("input",()=>{
+  $("#minScoreV").textContent=$("#minScore").value; render();}));
+$("#t tbody").addEventListener("click",ev=>{const tr=ev.target.closest("tr"); if(tr) openD(tr.dataset.id);});
+document.addEventListener("keydown",ev=>{if(ev.key==="Escape") closeD();});
+
+function closeD(){ $("#d").classList.remove("open"); selId=null; render(); }
+function openD(id){
+  const e=D.events.find(x=>x.id===id); if(!e) return; selId=id; render();
+  const ins=D.insiders[e.insider_cik]||{episodes:[],positions:[]};
+  const W=D.weights, mult=e.multiplier;
+  const comps=Object.keys(W).map(k=>`<div>${NAMES[k]} <span class="role">×${W[k]}</span></div>
+     <div class="t"><div class="f" style="width:${(e.components[k]*100).toFixed(0)}%"></div></div>
+     <div class="num">${(e.components[k]*W[k]*100).toFixed(1)}</div>`).join("");
+  const mults=[`Money source (${esc(e.source_label)}) ×${D.source_multiplier[e.source]}`];
+  if(e.plan_10b51) mults.push(`10b5-1 plan ×${D.plan_multiplier}`);
+  if(e.recycled) mults.push(`Recycled sale proceeds ×${D.recycled_multiplier}`);
+  if(e.serial_decline) mults.push(`Serial buyer into a decline ×${D.serial_multiplier}`);
+  const t=e.track||{}, ad=e.avg_down;
+  const eps=(ins.episodes||[]).slice().reverse().map(p=>`<tr><td>${p.date}</td><td class="tk">${esc(p.ticker)}</td>
+     <td class="num">${fmtUsd(p.usd)}</td><td class="num">${sp(p.r6m)}</td><td class="num">${sp(p.r12m)}</td>
+     <td class="num">${sp(p.x12m)}</td></tr>`).join("");
+  const pos=(ins.positions||[]).map(p=>`<tr><td class="tk">${esc(p.ticker||"–")}</td><td>${esc(p.issuer)}</td>
+     <td class="num">${p.shares?Math.round(p.shares).toLocaleString():"–"}</td><td class="num">${fmtUsd(p.value)}</td></tr>`).join("");
+  $("#dc").innerHTML=`
+   <div class="hd"><h2>${esc(e.insider)}</h2>
+     <div class="sub">${esc(e.role)} · <span class="tk">${esc(e.ticker)}</span> ${esc(e.issuer)}</div>
+     ${e.co_filers.length?`<div class="sub">Joint filing with ${esc(e.co_filers.join(", "))}</div>`:""}</div>
+   <section><h3>The trade</h3><div class="kv">
+     <div>Bought</div><div><b>${fmtUsd(e.usd)}</b> · ${Math.round(e.shares).toLocaleString()} sh @ $${(e.price||0).toFixed(2)}${e.amount_suspect?' <span class="b warn">reported price looks wrong</span>':""}</div>
+     <div>Traded / filed</div><div>${e.date} / ${e.filed}${e.days_late>4?` <span class="b warn">${e.days_late} days late</span>`:""}</div>
+     <div>Stake increase</div><div>${e.stake_change==null?"New position":pct(e.stake_change,0)}</div>
+     <div>Drawdown from 52w high</div><div>${pct(e.drawdown,0)}</div>
+     <div>Market cap</div><div>${e.mcap?fmtUsd(e.mcap)+" ("+e.size+")":"–"}</div>
+     <div>Stock since trade</div><div>${sp(e.ret_since,1)}</div>
+     <div>Filing</div><div><a href="${e.sec_url}" target="_blank" rel="noopener">SEC EDGAR</a></div></div></section>
+   <section><h3>Score ${e.score.toFixed(0)} / 100</h3><div class="comp">${comps}</div>
+     <p class="sub" style="margin:10px 0 0">Weighted sum ${(e.score/(mult||1)).toFixed(1)} × multiplier ${mult}: ${mults.join(" · ")}</p></section>
+   <section><h3>Where the money came from</h3><p style="margin:0 0 6px">${srcBadge(e)} ${esc(e.source_label)}</p>
+     <ul class="r">${e.source_reasons.map(r=>`<li>${esc(r)}</li>`).join("")||"<li>No footnotes on this purchase</li>"}</ul></section>
+   <section><h3>Size vs observable wealth</h3><div class="kv">
+     <div>This buy</div><div>${matBadge(e)} ${esc(e.materiality)}</div>
+     <div>Reported positions</div><div>${fmtUsd(e.holdings_value)} at today's prices</div>
+     <div>Sales, last 10y</div><div>${fmtUsd(e.sale_proceeds)} gross (60% counted as still-held cash)</div>
+     <div>Observable wealth</div><div><b>${fmtUsd(e.wealth)}</b></div></div>
+     <p class="sub">A floor, not a net worth: only what this person has reported to the SEC. A buy that is small against it is small; a buy that is large against it may still be small against wealth held elsewhere.</p>
+     ${pos?`<table class="mini"><thead><tr><th>Ticker</th><th>Company</th><th class="num">Shares</th><th class="num">Value</th></tr></thead><tbody>${pos}</tbody></table>`:""}</section>
+   <section><h3>Track record</h3><p style="margin:0 0 8px">${esc(t.summary||"")}</p>
+     ${ad?`<p style="margin:0 0 8px">In ${esc(e.ticker)}: ${ad.episodes} buying episode(s) since ${ad.since}; average cost $${(ad.avg_cost||0).toFixed(2)}, now ${sp(ad.vs_cost)} vs cost${ad.lower_each_time?", each buy at a lower price than the last":""}.
+       ${ad.flag?'<span class="b bad">Serial buyer into a decline</span>':""}</p>`:""}
+     ${eps?`<table class="mini"><thead><tr><th>Bought</th><th>Ticker</th><th class="num">Amount</th><th class="num">6m</th><th class="num">12m</th><th class="num">12m vs ${D.benchmark}</th></tr></thead><tbody>${eps}</tbody></table>`:""}</section>
+   <section><h3>Other signals</h3><ul class="r">
+     <li>${e.peers.length?`${e.peers.length} other insider(s) bought with own cash within 30 days: ${esc(e.peers.join(", "))}`:"No other insiders bought within 30 days"}</li>
+     ${e.other_sellers?`<li>${e.other_sellers} other insider(s) sold ${fmtUsd(e.other_sold_usd)} within 90 days</li>`:""}
+     ${e.flags.map(f=>`<li>${esc(f)}</li>`).join("")}</ul></section>`;
+  $("#d").classList.add("open");
+}
+$("#method").innerHTML=`
+<p><b>The score (0–100)</b> is a weighted sum of seven signals, each scaled 0–1, then multiplied down for anything that suggests the buy was not the insider choosing to put in their own free cash.</p>
+<ul class="r">
+<li><b>Size vs wealth</b> (${D.weights.materiality}) – the buy as a share of the insider's <i>observable wealth</i>: market value of every position they report to the SEC, in any company, plus 60% of their reported sale proceeds over 10 years. 0.2% scores 0, 20%+ scores 1, log scale. Funds and companies get a neutral 0.3.</li>
+<li><b>Track record</b> (${D.weights.track_record}) – their earlier own-cash buys (any company, buys within 30 days merged into one decision), 12-month return minus ${D.benchmark}, shrunk toward zero for small samples (mean × n/(n+3)). No history = neutral. Three or more buys over 18+ months, each at a lower price, with the stock now 30%+ below their average cost, is flagged as <i>averaging down</i>: the record is capped near zero and the whole score is multiplied by ${D.serial_multiplier}.</li>
+<li><b>Cluster buying</b> (${D.weights.cluster}) – other insiders buying with own cash within ±30 days (1 → 0.5, 2 → 0.8, 3+ → 1). Halved if other insiders sold more than twice this amount within 90 days.</li>
+<li><b>Role</b> (${D.weights.role}) – CEO 1.0, CFO .95, President/COO/Chair .9, other officers .75, directors .6, individual 10% owners .5, funds .3.</li>
+<li><b>Stake increase</b> (${D.weights.conviction}) – shares bought vs shares held before; 3% → 0, 100%+ → 1.</li>
+<li><b>Opportunistic</b> (${D.weights.opportunistic}) – <i>routine</i> buyers (same calendar month in each of the last 3 years; Cohen, Malloy &amp; Pomorski 2012 find those trades carry no information) score 0.1. First buy in 2+ years and a switch from net selling to buying both add.</li>
+<li><b>Bought the dip</b> (${D.weights.contrarian}) – drawdown from the 52-week high; 50%+ scores 1.</li>
+</ul>
+<p><b>Money source multipliers.</b> Open-market buy ×${D.source_multiplier.own_cash_open_market}; source unclear ×${D.source_multiplier.unclear}; bought from the company in an IPO, placement or rights issue ×${D.source_multiplier.own_cash_offering}; ESPP, 401(k), dividend reinvestment, fees or bonus taken in stock, company-matched or company-financed buys ×${D.source_multiplier.comp_or_plan}. Read from the purchase's own footnotes and ownership text, the price against the market close (a ~15% discount means ESPP), several insiders buying at one identical price (an offering), and a same-size award reported the same day. A 10b5-1 plan purchase ×${D.plan_multiplier}; a buy funded by selling the same stock in the previous 60 days ×${D.recycled_multiplier}.</p>
+<p class="sub">This describes SEC filings, not investment advice. Observable wealth is a lower bound. Track records use prices of companies that still trade, so insiders whose companies were delisted look better than they were.</p>`;
+render();
+</script>
+</body>
+</html>
