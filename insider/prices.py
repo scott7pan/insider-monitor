@@ -1,76 +1,88 @@
-"""Daily split-adjusted closes. yfinance (free, no key) with Stooq as fallback.
+"""Daily split-adjusted closes from yfinance (free, no key), fetched in batches.
 Cached in SQLite and fetched incrementally; if a split since the last fetch has
 re-based the history, the ticker is re-downloaded in full."""
 import bisect
-import csv
 import datetime as dt
-import io
 import time
 
-import requests
 
 
-def _yf(ticker, start):
+def _yf_batch(tickers, start):
+    """Many tickers per request: far faster than one at a time."""
     try:
         import yfinance as yf
     except ImportError:
-        return []
-    df = yf.Ticker(ticker.replace(".", "-")).history(start=start, auto_adjust=False, actions=False)
+        return {}
+    syms = {t.replace(".", "-"): t for t in tickers}
+    df = yf.download(list(syms), start=start, auto_adjust=False, actions=False, group_by="ticker",
+                     threads=True, progress=False)
+    out = {}
     if df is None or df.empty:
-        return []
-    return [(idx.date().isoformat(), float(c)) for idx, c in df["Close"].items() if c == c and c]
-
-
-def _stooq(ticker, start):
-    url = f"https://stooq.com/q/d/l/?s={ticker.lower().replace('.', '-')}.us&i=d&d1={start.replace('-', '')}"
-    r = requests.get(url, timeout=30)
-    if r.status_code != 200 or not r.text.startswith("Date"):
-        return []
-    out = []
-    for row in csv.DictReader(io.StringIO(r.text)):
+        return out
+    for sym, t in syms.items():
         try:
-            out.append((row["Date"], float(row["Close"])))
-        except (KeyError, ValueError):
-            pass
+            col = df[sym]["Close"] if getattr(df.columns, "nlevels", 1) > 1 else df["Close"]
+        except KeyError:
+            continue
+        rows = [(idx.date().isoformat(), float(c)) for idx, c in col.items() if c == c and c]
+        if rows:
+            out[t] = rows
     return out
 
 
-PROVIDERS = [_yf, _stooq]
+BATCH = 80
+MISS_RETRY_DAYS = 30   # a ticker with no data (delisted, OTC) is not retried for a month
 
 
-def _fetch(ticker, start, providers, log):
-    for p in providers:
-        try:
-            rows = p(ticker, start)
-        except Exception as ex:
-            log(f"  price {ticker} via {getattr(p, '__name__', p)}: {ex}")
-            rows = []
-        if rows:
-            return rows
-    return []
-
-
-def update(con, tickers, start="2014-01-01", providers=None, log=print, deadline=None):
-    providers = providers or PROVIDERS
-    yday = (dt.date.today() - dt.timedelta(days=1)).isoformat()
-    for i, t in enumerate(sorted({t for t in tickers if t and t.isascii() and t.upper() != "NONE"})):
-        if deadline and time.time() > deadline:
-            log("  price budget used up - remaining tickers next run")
-            break
-        last = con.execute("SELECT date, close FROM prices WHERE ticker=? ORDER BY date DESC LIMIT 1", (t,)).fetchone()
-        if last and last["date"] >= yday:
+def update(con, tickers, start="2014-01-01", fetch=None, log=print, deadline=None):
+    """`tickers` in priority order (benchmarks and recent buys first)."""
+    fetch = fetch or _yf_batch
+    con.execute("CREATE TABLE IF NOT EXISTS price_misses (ticker TEXT PRIMARY KEY, tried TEXT)")
+    today = dt.date.today()
+    yday = (today - dt.timedelta(days=1)).isoformat()
+    miss_cut = (today - dt.timedelta(days=MISS_RETRY_DAYS)).isoformat()
+    misses = {r[0] for r in con.execute("SELECT ticker FROM price_misses WHERE tried >= ?", (miss_cut,))}
+    last = {r[0]: (r[1], r[2]) for r in con.execute(
+        "SELECT p.ticker, p.date, p.close FROM prices p JOIN (SELECT ticker, MAX(date) d FROM prices GROUP BY ticker) m "
+        "ON p.ticker=m.ticker AND p.date=m.d")}
+    todo = []
+    for t in dict.fromkeys(tickers):
+        if not t or not t.isascii() or t.upper() == "NONE" or t in misses:
             continue
-        rows = _fetch(t, last["date"] if last else start, providers, log)
-        if last and rows:
-            overlap = dict(rows).get(last["date"])
-            if overlap and abs(overlap / last["close"] - 1) > 0.02:   # split re-based history
-                con.execute("DELETE FROM prices WHERE ticker=?", (t,))
-                rows = _fetch(t, start, providers, log)
-        con.executemany("INSERT OR REPLACE INTO prices VALUES (?,?,?)", [(t, d, c) for d, c in rows])
-        if i % 50 == 0:
+        if t in last and last[t][0] >= yday:
+            continue
+        todo.append(t)
+    new = [t for t in todo if t not in last]
+    old = [t for t in todo if t in last]
+    log(f"  prices: {len(old)} to update, {len(new)} new")
+    done = 0
+    for group, frm_of in ((old, lambda b: min(last[t][0] for t in b)), (new, lambda b: start)):
+        for i in range(0, len(group), BATCH):
+            if deadline and time.time() > deadline:
+                log(f"  price budget used up after {done} tickers - rest next run")
+                con.commit()
+                return
+            b = group[i:i + BATCH]
+            try:
+                got = fetch(b, frm_of(b))
+            except Exception as ex:
+                log(f"  price batch failed: {ex}")
+                got = {}
+            for t in b:
+                rows = got.get(t, [])
+                if not rows:
+                    if t not in last:
+                        con.execute("INSERT OR REPLACE INTO price_misses VALUES (?,?)", (t, today.isoformat()))
+                    continue
+                if t in last:
+                    overlap = dict(rows).get(last[t][0])
+                    if overlap and abs(overlap / last[t][1] - 1) > 0.02:   # split re-based history
+                        con.execute("DELETE FROM prices WHERE ticker=?", (t,))
+                        rows = fetch([t], start).get(t, [])
+                con.executemany("INSERT OR REPLACE INTO prices VALUES (?,?,?)", [(t, d, c) for d, c in rows])
+            done += len(b)
             con.commit()
-        time.sleep(0.05)
-    con.commit()
+    log(f"  prices: {done} tickers checked")
 
 
 class PriceBook:

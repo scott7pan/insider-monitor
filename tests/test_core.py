@@ -188,3 +188,33 @@ def test_ingest_day_survives_sec_outage():
     assert secmod.ingest_day(con, FakeSEC(down=False), day, log=lambda *_: None) == 1  # only the missing one
     assert con.execute("SELECT COUNT(*) FROM filings").fetchone()[0] == 2
     assert con.execute("SELECT 1 FROM ingest_log").fetchone()
+
+
+def test_price_update_batches_priorities_and_misses():
+    con = db.connect(":memory:")
+    con.execute("INSERT INTO prices VALUES ('OLD','2026-01-02',10.0)")
+    calls = []
+
+    def fetch(tks, start):
+        calls.append((list(tks), start))
+        data = {"OLD": [("2026-01-02", 10.0), ("2026-01-05", 11.0)], "SPY": [("2026-01-05", 500.0)]}
+        return {t: data[t] for t in tks if t in data}
+
+    prices.update(con, ["SPY", "OLD", "DEAD", "NONE", ""], fetch=fetch, log=lambda *_: None)
+    assert con.execute("SELECT close FROM prices WHERE ticker='OLD' AND date='2026-01-05'").fetchone()[0] == 11.0
+    assert con.execute("SELECT 1 FROM price_misses WHERE ticker='DEAD'").fetchone()
+    assert ["OLD"] in [c[0] for c in calls] and calls[0][1] == "2026-01-02"
+    calls.clear()
+    prices.update(con, ["DEAD"], fetch=fetch, log=lambda *_: None)
+    assert calls == []          # a recent miss is not retried
+
+
+def test_yf_batch_parses_multiindex(monkeypatch):
+    import pandas as pd
+    import yfinance
+    idx = pd.to_datetime(["2026-01-02", "2026-01-05"])
+    cols = pd.MultiIndex.from_product([["AAA", "BRK-B"], ["Open", "Close"]])
+    df = pd.DataFrame([[1, 2, 3, 4], [5, float("nan"), 7, 8]], index=idx, columns=cols)
+    monkeypatch.setattr(yfinance, "download", lambda *a, **k: df)
+    out = prices._yf_batch(["AAA", "BRK.B"], "2026-01-01")
+    assert out["AAA"] == [("2026-01-02", 2.0)] and out["BRK.B"] == [("2026-01-02", 4.0), ("2026-01-05", 8.0)]

@@ -23,7 +23,7 @@ All of this goes into one 0–100 score. Every component is visible in the detai
 ## Running cost: nothing
 
 - **Data:** SEC EDGAR (free, no key). History comes from SEC's quarterly *Insider Transactions Data Sets*, and the daily feed comes from the EDGAR daily index plus each filing's XML.
-- **Prices:** yfinance, with Stooq as a fallback.
+- **Prices:** yfinance, downloaded in batches. Tickers with no data (delisted, OTC) are skipped for 30 days.
 - **Compute:** GitHub Actions on a weekday schedule. The SQLite database lives in the Actions cache.
 - **Website:** a static page (`site/index.html` + `site/data.js`) deployed to GitHub Pages. It also opens straight from disk with a double-click.
 
@@ -64,7 +64,7 @@ insider/
   parse.py       Form 3/4/5 XML parser
   classify.py    capital-source classifier
   analytics.py   wealth, track record, averaging-down, features, score
-  prices.py      price cache (yfinance / Stooq)
+  prices.py      price cache (yfinance)
   config.py      weights and thresholds
 site/index.html  the website (reads site/data.js)
 scripts/demo.py  offline demo / end-to-end test

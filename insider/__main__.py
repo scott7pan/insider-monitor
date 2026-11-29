@@ -15,20 +15,21 @@ from . import analytics, config, db, prices, sec
 
 
 def needed_tickers(con, since):
-    q = """SELECT DISTINCT COALESCE(i.ticker, t.ticker) FROM txns t LEFT JOIN issuers i ON i.cik=t.issuer_cik
-           WHERE t.code='P' AND t.date>=?"""
-    tks = {r[0] for r in con.execute(q, (since,)) if r[0]}
-    # issuers where recent buyers hold positions (for the wealth proxy)
+    """Priority order: benchmarks, recent purchases, what recent buyers hold, then history."""
     recent = (dt.date.today() - dt.timedelta(days=config.LOOKBACK_DAYS_SITE + 5)).isoformat()
-    q2 = """SELECT DISTINCT COALESCE(i.ticker, f2.ticker) FROM filings f
-            JOIN owners o ON o.accession=f.accession
-            JOIN txns t ON t.accession=f.accession AND t.code='P'
-            JOIN owners o2 ON o2.owner_cik=o.owner_cik
-            JOIN filings f2 ON f2.accession=o2.accession
-            LEFT JOIN issuers i ON i.cik=f2.issuer_cik
-            WHERE f.filed>=?"""
-    tks |= {r[0] for r in con.execute(q2, (recent,)) if r[0]}
-    return tks | {config.BENCHMARK, config.SMALL_CAP_BENCHMARK}
+    tk = "COALESCE(i.ticker, f.ticker)"
+    q1 = f"""SELECT DISTINCT {tk} FROM txns t JOIN filings f USING(accession)
+             LEFT JOIN issuers i ON i.cik=t.issuer_cik WHERE t.code='P' AND f.filed>=?"""
+    q2 = f"""SELECT DISTINCT {tk} FROM owners o2 JOIN filings f ON f.accession=o2.accession
+             LEFT JOIN issuers i ON i.cik=f.issuer_cik
+             WHERE o2.owner_cik IN (SELECT o.owner_cik FROM owners o JOIN filings f1 ON f1.accession=o.accession
+                                    JOIN txns t ON t.accession=f1.accession AND t.code='P' WHERE f1.filed>=?)"""
+    q3 = f"""SELECT {tk} FROM txns t JOIN filings f USING(accession) LEFT JOIN issuers i ON i.cik=t.issuer_cik
+             WHERE t.code='P' AND t.date>=? GROUP BY 1 ORDER BY MAX(t.date) DESC"""
+    out = [config.BENCHMARK, config.SMALL_CAP_BENCHMARK]
+    for q, arg in ((q1, recent), (q2, recent), (q3, since)):
+        out += [r[0] for r in con.execute(q, (arg,)) if r[0]]
+    return list(dict.fromkeys(out))
 
 
 def gap_days(con):
@@ -57,6 +58,15 @@ def build(con, out_dir=config.SITE_DIR, today=None):
     (out_dir / "data.js").write_text("window.INSIDER_DATA=" + payload + ";\n")
     (out_dir / "data.json").write_text(payload)
     print(f"  wrote {len(data['events'])} scored purchases to {out_dir}/data.js")
+    from collections import Counter
+    ev = data["events"]
+    print("  money source:", dict(Counter(e["source_label"] for e in ev).most_common(12)))
+    print(f"  with a market price: {sum(1 for e in ev if e['close'])}/{len(ev)}; "
+          f"with a track record: {sum(1 for e in ev if (e['track'] or {}).get('n'))}")
+    for e in ev[:15]:
+        pw = "-" if e["pct_wealth"] is None else f"{e['pct_wealth']:.1%}"
+        print(f"  {e['score']:5.1f} {str(e['ticker']):6} {e['insider'][:26]:26} {e['role'][:12]:12} "
+              f"${e['usd']:>12,.0f} {pw:>7} {e['source_label'][:24]}")
     return data
 
 
