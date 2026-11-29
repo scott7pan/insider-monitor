@@ -10,7 +10,7 @@ SITE_DIR = ROOT / "site"
 # SEC requires a descriptive User-Agent with a contact e-mail.
 # Set SEC_USER_AGENT="Your Name your@email.com" (a GitHub Actions secret in CI).
 SEC_USER_AGENT = os.environ.get("SEC_USER_AGENT", "")
-SEC_MAX_RPS = 8  # SEC fair-access limit is 10 requests/second
+SEC_MAX_RPS = 5  # SEC fair-access limit is 10/s; bursts near it get 403s for a while
 
 BENCHMARK = "SPY"          # excess returns are measured against this
 SMALL_CAP_BENCHMARK = "IWM"
