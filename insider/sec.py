@@ -6,6 +6,7 @@ import csv
 import datetime as dt
 import io
 import json
+import re
 import time
 import zipfile
 
@@ -210,14 +211,39 @@ def backfill(con, sec, start_year, end_year=None, log=print):
 
 
 # ------------------------------------------------------------ issuer info --
+_NOT_COMMON = re.compile(r"^[A-Z]{4,}(U|W|WS|R|RT)$|[-.](U|UN|W|WS|WT|R|RT)$")
+
+
+def pick_primary_ticker(candidates, form4_symbols=()):
+    """SEC lists every listed security of a company under its CIK: common stock,
+    units, warrants, rights (PureCycle: PCT, PCTTW, PCTTU). Insider buys are almost
+    always the common stock, so pick that: the symbol the company itself puts on its
+    Form 4s if it is one of the candidates, else the first that doesn't look like a
+    unit/warrant/right."""
+    for sym in form4_symbols:
+        if sym in candidates:
+            return sym
+    common = [t for t in candidates if not _NOT_COMMON.search(t)]
+    return (common or candidates)[0]
+
+
 def refresh_tickers(con, sec):
     """Current CIK->ticker map (Form 4 tickers are often stale or 'NONE')."""
     data = json.loads(sec.get("https://www.sec.gov/files/company_tickers.json") or "{}")
+    cands, names = {}, {}
     for row in data.values():
+        cik = str(row["cik_str"])
+        cands.setdefault(cik, []).append(row["ticker"].upper())
+        names.setdefault(cik, row["title"])
+    seen = {}
+    for r in con.execute("""SELECT issuer_cik, ticker, COUNT(*) n FROM filings
+                            WHERE ticker IS NOT NULL GROUP BY 1, 2 ORDER BY 1, n DESC"""):
+        seen.setdefault(r[0], []).append(r[1])
+    for cik, tks in cands.items():
         con.execute(
             "INSERT INTO issuers(cik, ticker, name) VALUES (?,?,?) "
             "ON CONFLICT(cik) DO UPDATE SET ticker=excluded.ticker, name=excluded.name",
-            (str(row["cik_str"]), row["ticker"].upper(), row["title"]))
+            (cik, pick_primary_ticker(tks, seen.get(cik, ())), names[cik]))
     con.commit()
 
 

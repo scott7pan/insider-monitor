@@ -218,3 +218,12 @@ def test_yf_batch_parses_multiindex(monkeypatch):
     monkeypatch.setattr(yfinance, "download", lambda *a, **k: df)
     out = prices._yf_batch(["AAA", "BRK.B"], "2026-01-01")
     assert out["AAA"] == [("2026-01-02", 2.0)] and out["BRK.B"] == [("2026-01-02", 4.0), ("2026-01-05", 8.0)]
+
+
+def test_primary_ticker_prefers_common_stock():
+    from insider.sec import pick_primary_ticker
+    assert pick_primary_ticker(["PCTTU", "PCT", "PCTTW"]) == "PCT"
+    assert pick_primary_ticker(["PCT", "PCTTW", "PCTTU"], ["PCT"]) == "PCT"
+    assert pick_primary_ticker(["BRK-B", "BRK-A"]) == "BRK-B"
+    assert pick_primary_ticker(["SPACU", "SPACW", "SPAC"]) == "SPAC"
+    assert pick_primary_ticker(["GOOGL", "GOOG"], ["GOOGL"]) == "GOOGL"

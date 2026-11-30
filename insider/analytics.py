@@ -302,7 +302,9 @@ def analyse(con, pb, today=None, log=print):
         wl = wealth_cache[key]
         # wealth before this buy = observable wealth minus the shares just bought (at today's price)
         before = wl["wealth"] - e["shares"] * (px_now or e["close"] or e["price"] or 0)
-        ratio = e["usd"] / before if before > 0.05 * e["usd"] else None
+        # The cash spent was itself part of their wealth before the trade, so the
+        # share is buy / (other observable wealth + buy) - it can't exceed 100%.
+        ratio = e["usd"] / (before + e["usd"]) if before > 0.05 * e["usd"] else None
         if entity:
             mat, mat_label = 0.3, "Entity / fund - wealth ratio not meaningful"
         elif ratio is None:
