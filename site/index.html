@@ -71,7 +71,7 @@ a{color:var(--info)}
 </head>
 <body>
 <header>
-  <h1>Insider Signal Monitor</h1>
+  <h1>Insider Signal Monitor</h1><span class="sub">CEO &amp; CFO purchases</span>
   <span class="sub" id="asof"></span>
 </header>
 <div class="demo" id="demo" hidden>Demo data: synthetic insiders and prices that show each feature. Run the pipeline to fill this with live SEC filings.</div>
@@ -87,10 +87,9 @@ a{color:var(--info)}
     </select></label>
   <label>Role
     <select id="role">
-      <option value="all">All</option>
-      <option value="exec">CEO / CFO / President / Chair</option>
-      <option value="officer">Officers</option>
-      <option value="people">People only (no funds)</option>
+      <option value="all">CEO and CFO</option>
+      <option value="CEO">CEO only</option>
+      <option value="CFO">CFO only</option>
     </select></label>
   <label><input type="checkbox" id="no10b5"> Hide 10b5-1</label>
   <label><input type="checkbox" id="material"> Meaningful+ vs wealth</label>
@@ -163,7 +162,6 @@ function flagCell(e){
   if (e.size) f.push(`<span class="b mute">${e.size}</span>`);
   return `<div class="flags">${f.join("")}</div>`;
 }
-const EXEC=/^(CEO|CFO|President\/COO|Chair)$/;
 function filtered(){
   const q=$("#q").value.trim().toLowerCase(), minS=+$("#minScore").value, minU=+$("#minUsd").value||0;
   const src=$("#src").value, role=$("#role").value, no10=$("#no10b5").checked, mat=$("#material").checked;
@@ -172,9 +170,7 @@ function filtered(){
     if (e.score<minS || e.usd<minU) return false;
     if (src==="own" && !["own_cash_open_market","unclear"].includes(e.source)) return false;
     if (src==="open" && e.source!=="own_cash_open_market") return false;
-    if (role==="exec" && !EXEC.test(e.role)) return false;
-    if (role==="officer" && !(EXEC.test(e.role)||e.role==="Officer")) return false;
-    if (role==="people" && e.entity) return false;
+    if (role!=="all" && e.role!==role) return false;
     if (no10 && e.plan_10b51) return false;
     if (mat && !(e.pct_wealth==null ? !e.entity : e.pct_wealth>=0.02)) return false;
     return true;
@@ -263,7 +259,7 @@ $("#method").innerHTML=`
 <li><b>Size vs wealth</b> (${D.weights.materiality}) – the buy as a share of the insider's <i>observable wealth</i> including the cash just spent (buy ÷ (other observable wealth + buy), so never above 100%). Observable wealth is the market value of every position they report to the SEC, in any company, plus 60% of their reported sale proceeds over 10 years. 0.2% scores 0, 20%+ scores 1, log scale. Funds and companies get a neutral 0.3.</li>
 <li><b>Track record</b> (${D.weights.track_record}) – their earlier own-cash buys (any company, buys within 30 days merged into one decision), 12-month return minus ${D.benchmark}, shrunk toward zero for small samples (mean × n/(n+3)). No history = neutral. Three or more buys over 18+ months, each at a lower price, with the stock now 30%+ below their average cost, is flagged as <i>averaging down</i>: the record is capped near zero and the whole score is multiplied by ${D.serial_multiplier}.</li>
 <li><b>Cluster buying</b> (${D.weights.cluster}) – other insiders buying with own cash within ±30 days (1 → 0.5, 2 → 0.8, 3+ → 1). Halved if other insiders sold more than twice this amount within 90 days.</li>
-<li><b>Role</b> (${D.weights.role}) – CEO 1.0, CFO .95, President/COO/Chair .9, other officers .75, directors .6, individual 10% owners .5, funds .3.</li>
+<li><b>Role</b> (${D.weights.role}) – only CEO and CFO purchases are listed (CEO 1.0, CFO .95). Purchases and sales by other insiders still count toward cluster buying and the selling check.</li>
 <li><b>Stake increase</b> (${D.weights.conviction}) – shares bought vs shares held before; 3% → 0, 100%+ → 1.</li>
 <li><b>Opportunistic</b> (${D.weights.opportunistic}) – <i>routine</i> buyers (same calendar month in each of the last 3 years; Cohen, Malloy &amp; Pomorski 2012 find those trades carry no information) score 0.1. First buy in 2+ years and a switch from net selling to buying both add.</li>
 <li><b>Bought the dip</b> (${D.weights.contrarian}) – drawdown from the 52-week high; 50%+ scores 1.</li>

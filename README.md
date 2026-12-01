@@ -7,7 +7,7 @@ Ranks recent SEC Form 4 insider **purchases** by how much information they are l
 3. **Track record.** It takes every earlier own-cash buy by the same person (in any company), merges buys within 30 days into one decision, and measures the 3/6/12-month return against SPY. The result is shrunk toward zero when there are few buys. It also flags **serial buying into a decline**: 3+ buys over 18+ months, each at a lower price, with the stock now 30%+ below their average cost.
 4. **Other signal-quality features:**
    - cluster buying (other insiders using own cash within ±30 days), cut back if other insiders are selling
-   - role (CEO/CFO weigh more than directors, and funds weigh least)
+   - only CEO and CFO purchases are listed (CEO weighs slightly more); other insiders still count for cluster buying and the selling check
    - stake increase %
    - **routine vs opportunistic** (Cohen, Malloy & Pomorski 2012: buyers in the same calendar month every year carry no signal)
    - first buy in 2+ years

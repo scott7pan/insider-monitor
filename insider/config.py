@@ -18,6 +18,8 @@ SMALL_CAP_BENCHMARK = "IWM"
 # ---- What counts as "recent" on the site -----------------------------------
 LOOKBACK_DAYS_SITE = 90     # purchases shown on the site
 MIN_PURCHASE_USD = 25_000   # ignore tiny buys
+ROLES_SHOWN = {"CEO", "CFO"}  # only these insiders' purchases are scored and listed
+                              # (other insiders still count for cluster buying and selling)
 
 # ---- Track record ------------------------------------------------------------
 EPISODE_GAP_DAYS = 30       # buys of one issuer within 30 days = one decision

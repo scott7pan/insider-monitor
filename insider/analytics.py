@@ -43,7 +43,7 @@ def role_of(o):
     t = (o.get("title") or "").lower()
     if re.search(r"\bceo\b|chief executive|co-ceo", t):
         return "CEO", 1.0
-    if re.search(r"\bcfo\b|chief financial", t):
+    if re.search(r"\bcfo\b|chief financial|principal financial officer", t):
         return "CFO", 0.95
     if re.search(r"\bpresident\b|\bcoo\b|chief operating", t):
         return "President/COO", 0.9
@@ -285,8 +285,9 @@ def analyse(con, pb, today=None, log=print):
 
     recent = [e for e in events if e["filed"] and e["filed"] >= start_site]
     classify_events(con, recent, pb, with_sales=True)   # re-run with recycling check
-    recent = [e for e in recent if e["usd"] >= config.MIN_PURCHASE_USD]
-    log(f"  {len(recent):,} purchases in the last {config.LOOKBACK_DAYS_SITE} days above ${config.MIN_PURCHASE_USD:,}")
+    recent = [e for e in recent if e["usd"] >= config.MIN_PURCHASE_USD
+              and role_of(e["owner"])[0] in config.ROLES_SHOWN]
+    log(f"  {len(recent):,} {"/".join(sorted(config.ROLES_SHOWN))} purchases in the last {config.LOOKBACK_DAYS_SITE} days above ${config.MIN_PURCHASE_USD:,}")
 
     wealth_cache, out, insiders = {}, [], {}
     for e in recent:

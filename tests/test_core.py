@@ -151,7 +151,18 @@ def test_bulk_loader_roundtrip():
 def test_demo_pipeline(tmp_path):
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
     import demo
+    from insider import config
     data = demo.main(db_path=tmp_path / "d.sqlite", out_dir=tmp_path)
+    assert {e["role"] for e in data["events"]} <= {"CEO", "CFO"}
+    assert "Gina Good" in {e["insider"] for e in data["events"]}
+    assert "Fred Fees" not in {e["insider"] for e in data["events"]}     # director: filtered out
+    saved = config.ROLES_SHOWN
+    config.ROLES_SHOWN = {"CEO", "CFO", "President/COO", "Chair", "Officer", "Director", "10% owner",
+                          "10% owner (entity)", "Other"}
+    try:
+        data = demo.main(db_path=tmp_path / "d2.sqlite", out_dir=tmp_path)
+    finally:
+        config.ROLES_SHOWN = saved
     by = {e["insider"]: e for e in data["events"]}
     top = data["events"][0]
     assert top["insider"] == "Gina Good"
